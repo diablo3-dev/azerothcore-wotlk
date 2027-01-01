@@ -820,6 +820,23 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
         return;
     }
 
+    // Pay-to-play: authentication and character selection remain available, but a
+    // character may only enter the world while its account subscription is active.
+    // Game masters retain access for administration and support.
+    if (GetSecurity() < SEC_GAMEMASTER)
+    {
+        QueryResult subscription = LoginDatabase.Query(
+            "SELECT expires_at FROM account_subscription WHERE account_id = {} AND expires_at > UNIX_TIMESTAMP()",
+            GetAccountId());
+
+        if (!subscription)
+        {
+            SendAreaTriggerMessage("Your subscription has expired or is not active. Please renew it on the website.");
+            SendCharLoginFailed(LoginFailureReason::NoWorld);
+            return;
+        }
+    }
+
     // pussywizard:
     if (WorldSession* sess = sWorldSessionMgr->FindOfflineSessionForCharacterGUID(playerGuid.GetCounter()))
     {
