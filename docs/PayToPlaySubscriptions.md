@@ -37,22 +37,9 @@ No website source/framework exists in this repository, so this change does not i
 6. Handle refunds, chargebacks, cancellations and subscription payment failures explicitly according to your published policy. For a cancellation at period end, retain access through the paid-through timestamp. For immediate revocation/refund, set `expires_at = UNIX_TIMESTAMP()`. Never trust event payloads until signature and provider-side status are verified.
 7. Reconcile subscriptions periodically against each provider API to recover missed webhooks.
 
-### SQL update pattern
+### Subscription extension
 
-Run this only after validating a payment server-side and recording its event ID idempotently in the same transaction:
-
-```sql
-INSERT INTO account_subscription (account_id, expires_at, provider, provider_subscription_id)
-VALUES (?, UNIX_TIMESTAMP() + ?, ?, ?)
-ON DUPLICATE KEY UPDATE
-  expires_at = GREATEST(expires_at, UNIX_TIMESTAMP()) + VALUES(expires_at) - UNIX_TIMESTAMP(),
-  provider = VALUES(provider),
-  provider_subscription_id = VALUES(provider_subscription_id);
-```
-
-For production, calculate the new expiry in application code from a trusted plan duration and use a parameterized update:
-`expires_at = GREATEST(expires_at, UNIX_TIMESTAMP()) + ?`.
-The placeholder is the duration in seconds.
+Within the same transaction as the idempotency-ledger insert, use a parameterized update that adds the trusted plan duration (in seconds) to `GREATEST(expires_at, UNIX_TIMESTAMP())`. If no subscription row exists, insert one with `UNIX_TIMESTAMP() + duration_seconds`. Derive duration from the server-side plan catalogue, not from a client request.
 
 ## Configuration and testing
 
@@ -60,5 +47,5 @@ There are no payment secrets or website URLs in the core. Build and test the wor
 
 ## Files changed
 
-- `src/server/Handlers/CharacterHandler.cpp`: subscription check immediately before character load.
+- `src/server/game/Handlers/CharacterHandler.cpp`: subscription check immediately before character load.
 - `data/sql/updates/db_auth/2027_01_01_00.sql`: subscription and idempotency tables.
