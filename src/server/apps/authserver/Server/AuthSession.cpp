@@ -374,6 +374,15 @@ void AuthSession::LogonChallengeCallback(PreparedQueryResult result)
 
     _accountInfo.LoadResult(fields);
 
+    // Player accounts require active paid game time. Staff accounts are exempt.
+    if (_accountInfo.SecurityLevel < SEC_GAMEMASTER && !fields[15].Get<bool>())
+    {
+        pkt << uint8(WOW_FAIL_UNKNOWN_ACCOUNT);
+        SendPacket(pkt);
+        LOG_INFO("server.authserver", "[AuthChallenge] Account '{}' has no active subscription", _accountInfo.Login);
+        return;
+    }
+
     std::string ipAddress = GetRemoteIpAddress().to_string();
     uint16 port = GetRemotePort();
 
@@ -711,6 +720,17 @@ void AuthSession::ReconnectChallengeCallback(PreparedQueryResult result)
     Field* fields = result->Fetch();
 
     _accountInfo.LoadResult(fields);
+
+    // Reconnect authentication must enforce the same subscription policy as a normal login.
+    if (_accountInfo.SecurityLevel < SEC_GAMEMASTER && !fields[13].Get<bool>())
+    {
+        pkt << uint8(WOW_FAIL_UNKNOWN_ACCOUNT);
+        SendPacket(pkt);
+        LOG_INFO("server.authserver", "[ReconnectChallenge] Account '{}' has no active subscription", _accountInfo.Login);
+        DelayedCloseSocket();
+        return;
+    }
+
     _sessionKey = fields[12].Get<Binary, SESSION_KEY_LENGTH>();
     Acore::Crypto::GetRandomBytes(_reconnectProof);
     _status = STATUS_RECONNECT_PROOF;
