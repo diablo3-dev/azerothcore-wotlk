@@ -48,4 +48,5 @@ There are no payment secrets or website URLs in the core. Build and test the wor
 ## Files changed
 
 - `src/server/game/Handlers/CharacterHandler.cpp`: subscription check immediately before character load.
+- `src/server/database/Database/Implementation/LoginDatabase.h` and `LoginDatabase.cpp`: prepared subscription lookup statement.
 - `data/sql/updates/db_auth/2027_01_01_00.sql`: subscription and idempotency tables.
