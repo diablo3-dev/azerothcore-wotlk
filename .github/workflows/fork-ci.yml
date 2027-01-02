@@ -1,0 +1,127 @@
+name: Fork CI
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - '**/*.md'
+  pull_request:
+    branches: [master]
+    paths-ignore:
+      - '**/*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'diablo3-dev/azerothcore-wotlk'
+    name: Linux build and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 cmake make build-essential \
+            libboost-all-dev libbz2-dev libmysqlclient-dev libreadline-dev \
+            libssl-dev libtool openssl zlib1g-dev libncurses-dev
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DAPPS_BUILD=all -DSCRIPTS=static -DMODULES=static \
+            -DBUILD_TESTING=ON
+      - name: Build
+        run: |
+          jobs=$(nproc)
+          [ "$jobs" -gt 0 ]
+          cmake --build build --parallel "$jobs"
+      - name: Run unit tests
+        run: ctest --test-dir build --output-on-failure --no-tests=error
+
+  subscription-schema:
+    if: github.repository == 'diablo3-dev/azerothcore-wotlk'
+    name: Subscription schema checks (MySQL 8.4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only
+          MYSQL_DATABASE: subscription_ci
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --protocol=tcp"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify migration and subscription predicates
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          set -euo pipefail
+          db() {
+            docker exec -i -e MYSQL_PWD=ci-only "$MYSQL_CONTAINER" \
+              mysql -uroot --batch --skip-column-names subscription_ci "$@"
+          }
+          assert_eq() {
+            if [[ "$1" != "$2" ]]; then
+              printf 'Expected %s, got %s\n' "$1" "$2" >&2
+              exit 1
+            fi
+          }
+
+          db < data/sql/base/db_auth/account.sql
+          migration=data/sql/updates/db_auth/2027_01_01_00.sql
+          db < "$migration"
+          db < "$migration"
+
+          db <<'SQL'
+          INSERT INTO account (id, username, salt, verifier) VALUES
+            (1, 'CI_ACTIVE', REPEAT('a', 32), REPEAT('b', 32)),
+            (2, 'CI_EXPIRED', REPEAT('a', 32), REPEAT('b', 32)),
+            (3, 'CI_MISSING', REPEAT('a', 32), REPEAT('b', 32)),
+            (4, 'CI_BOUNDARY', REPEAT('a', 32), REPEAT('b', 32));
+          SET timestamp = 1800000000;
+          INSERT INTO account_subscription (account_id, expires_at) VALUES
+            (1, UNIX_TIMESTAMP() + 3600),
+            (2, UNIX_TIMESTAMP() - 1),
+            (4, UNIX_TIMESTAMP());
+          SQL
+
+          # Use a fixed SQL session clock to test the strict expiry boundary.
+          for account in 1 2 3 4; do
+            result=$(db -e "SET timestamp = 1800000000; SELECT 1 FROM account_subscription WHERE account_id = $account AND expires_at > UNIX_TIMESTAMP()")
+            if [[ "$account" == 1 ]]; then
+              assert_eq 1 "$result"
+            else
+              assert_eq "" "$result"
+            fi
+          done
+
+          db -e "INSERT INTO account_subscription_payment_event (provider, event_id, account_id) VALUES ('stripe', 'ci-event', 1)"
+          if error=$(db -e "INSERT INTO account_subscription_payment_event (provider, event_id, account_id) VALUES ('stripe', 'ci-event', 1)" 2>&1); then
+            echo 'Duplicate payment event was accepted' >&2
+            exit 1
+          fi
+          [[ "$error" == *"ERROR 1062"* ]]
+
+          db -e "DELETE FROM account WHERE id = 1"
+          assert_eq 0 "$(db -e 'SELECT COUNT(*) FROM account_subscription WHERE account_id = 1')"
+          assert_eq 0 "$(db -e 'SELECT COUNT(*) FROM account_subscription_payment_event WHERE account_id = 1')"
+          echo 'Subscription schema checks passed'
