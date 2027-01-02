@@ -39,7 +39,23 @@ No website source/framework exists in this repository, so this change does not i
 
 ### Subscription extension
 
-Within the same transaction as the idempotency-ledger insert, use a parameterized update that adds the trusted plan duration (in seconds) to `GREATEST(expires_at, UNIX_TIMESTAMP())`. If no subscription row exists, insert one with `UNIX_TIMESTAMP() + duration_seconds`. Derive duration from the server-side plan catalogue, not from a client request.
+Derive the positive duration from the server-side plan catalogue, not from a client request. Use a single parameterized upsert rather than testing whether a subscription exists and then issuing a separate insert or update. Two distinct valid events can otherwise both observe a missing row.
+
+Within one database transaction:
+
+1. Insert the verified event into the ledger using `INSERT INTO account_subscription_payment_event (provider, event_id, account_id) VALUES (?, ?, ?)`.
+2. Only after that insert succeeds, execute the following MySQL statement:
+
+```sql
+INSERT INTO account_subscription (account_id, expires_at, provider, provider_subscription_id)
+VALUES (?, UNIX_TIMESTAMP() + ?, ?, ?)
+ON DUPLICATE KEY UPDATE
+  expires_at = GREATEST(expires_at, UNIX_TIMESTAMP()) + ?,
+  provider = ?,
+  provider_subscription_id = ?;
+```
+
+Bind the verified account ID, trusted duration, provider and provider subscription ID for the insert, then bind the same duration, provider and provider subscription ID for the update. Commit only after both statements succeed. If either fails, roll back the whole transaction. On a duplicate ledger key, verify that the previously processed event belongs to the same account before treating it as an idempotent success; an account mismatch must be rejected and investigated. Retry transient database errors using the same event ID and a new transaction, not a new event ID. This pattern prevents a committed event without its corresponding subscription update and serializes competing extensions on the account's primary key.
 
 ## Configuration and testing
 
@@ -47,7 +63,7 @@ There are no payment secrets or website URLs in the core. Build and test the wor
 
 ### Offline verification
 
-Run `python3 apps/ci/check-subscription-query.py` from the repository root to exercise the exact prepared lookup against a temporary SQLite fixture. It covers active, expired, missing and exact-expiry rows, account isolation, renewal and revocation. It needs only Python 3 and does not modify a real database.
+Run `python3 apps/ci/check-subscription-query.py` from the repository root to exercise the exact prepared lookup against a temporary SQLite fixture. It covers active, expired, missing and exact-expiry rows, account isolation, renewal and revocation. It also translates the actual migration's table constraints into SQLite and checks duplicate events, provider namespaces, rollback, foreign keys, cascade deletion, distinct renewals and migration replay. The payment transaction fixture uses SQLite's equivalent of the documented upsert, not the actual MySQL statement. It needs only Python 3 and does not modify a real database.
 
 The dedicated `Fork CI` workflow also prepares the same query against MySQL 8.4 and checks the migration and payment-event uniqueness. The offline test does not validate MySQL-specific DDL, C++ compilation, GM bypass or in-game login behaviour; those still require their respective runtime checks.
 
