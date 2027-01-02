@@ -22,13 +22,10 @@
 #include "ChannelMgr.h"
 #include "ConditionMgr.h"
 #include "DBCStores.h"
+#include "DatabaseEnv.h"
 #include "Formulas.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "Guild.h"
@@ -2047,12 +2044,17 @@ void Player::UpdateForQuestWorldObjects()
                     ConditionList const& conds = sConditionMgr->GetConditionsForSpellClickEvent(obj->GetEntry(), _itr->second.spellId);
                     bool buildUpdateBlock = false;
                     for (ConditionList::const_iterator jtr = conds.begin(); jtr != conds.end() && !buildUpdateBlock; ++jtr)
-                        if ((*jtr)->ConditionType == CONDITION_QUESTREWARDED || (*jtr)->ConditionType == CONDITION_QUESTTAKEN)
+                        if ((*jtr)->ConditionType == CONDITION_QUESTREWARDED ||
+                            (*jtr)->ConditionType == CONDITION_QUESTTAKEN ||
+                            (*jtr)->ConditionType == CONDITION_QUEST_COMPLETE ||
+                            (*jtr)->ConditionType == CONDITION_QUEST_NONE ||
+                            (*jtr)->ConditionType == CONDITION_ITEM)
                             buildUpdateBlock = true;
 
                     if (buildUpdateBlock)
                     {
                         obj->BuildValuesUpdateBlockForPlayer(&udata, this);
+                        obj->InvalidateValuesUpdateCache();
                         break;
                     }
                 }
