@@ -828,7 +828,7 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
     // Game masters retain access for administration and support.
     if (GetSecurity() < SEC_GAMEMASTER)
     {
-        PreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_SEL_ACCOUNT_SUBSCRIPTION);
+        LoginDatabasePreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_SEL_ACCOUNT_SUBSCRIPTION);
         stmt->SetData(0, GetAccountId());
         QueryResult subscription = LoginDatabase.Query(stmt);
 
