@@ -830,7 +830,7 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
     {
         LoginDatabasePreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_SEL_ACCOUNT_SUBSCRIPTION);
         stmt->SetData(0, GetAccountId());
-        QueryResult subscription = LoginDatabase.Query(stmt);
+        PreparedQueryResult subscription = LoginDatabase.Query(stmt);
 
         if (!subscription)
         {
