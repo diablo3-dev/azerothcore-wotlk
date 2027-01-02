@@ -41,6 +41,7 @@
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Language.h"
+#include "LoginDatabase.h"
 #include "Log.h"
 #include "MapMgr.h"
 #include "Metric.h"
@@ -827,9 +828,9 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
     // Game masters retain access for administration and support.
     if (GetSecurity() < SEC_GAMEMASTER)
     {
-        QueryResult subscription = LoginDatabase.Query(
-            "SELECT expires_at FROM account_subscription WHERE account_id = {} AND expires_at > UNIX_TIMESTAMP()",
-            GetAccountId());
+        PreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_SEL_ACCOUNT_SUBSCRIPTION);
+        stmt->SetData(0, GetAccountId());
+        QueryResult subscription = LoginDatabase.Query(stmt);
 
         if (!subscription)
         {
