@@ -45,6 +45,12 @@ Within the same transaction as the idempotency-ledger insert, use a parameterize
 
 There are no payment secrets or website URLs in the core. Build and test the worldserver after applying the migration. Verify: no row denies entry; future expiry permits entry; expiry equal to or earlier than current UTC time denies entry; GM bypass works. Test webhook signature failures, duplicate event delivery, payment failure, cancellation, refund and chargeback in provider sandbox environments.
 
+### Offline verification
+
+Run `python3 apps/ci/check-subscription-query.py` from the repository root to exercise the exact prepared lookup against a temporary SQLite fixture. It covers active, expired, missing and exact-expiry rows, account isolation, renewal and revocation. It needs only Python 3 and does not modify a real database.
+
+The dedicated `Fork CI` workflow also prepares the same query against MySQL 8.4 and checks the migration and payment-event uniqueness. The offline test does not validate MySQL-specific DDL, C++ compilation, GM bypass or in-game login behaviour; those still require their respective runtime checks.
+
 ## Files changed
 
 - `src/server/game/Handlers/CharacterHandler.cpp`: subscription check immediately before character load.

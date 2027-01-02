@@ -70,6 +70,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Run offline lookup tests
+        run: python3 apps/ci/check-subscription-query.py
       - name: Verify migration and subscription predicates
         env:
           MYSQL_CONTAINER: ${{ job.services.mysql.id }}
@@ -105,8 +107,9 @@ jobs:
           SQL
 
           # Use a fixed SQL session clock to test the strict expiry boundary.
+          prepare_sql=$(python3 apps/ci/check-subscription-query.py --mysql-prepare)
           for account in 1 2 3 4; do
-            result=$(db -e "SET timestamp = 1800000000; SELECT 1 FROM account_subscription WHERE account_id = $account AND expires_at > UNIX_TIMESTAMP()")
+            result=$(db -e "SET timestamp = 1800000000; $prepare_sql SET @account_id = $account; EXECUTE subscription_lookup USING @account_id;")
             if [[ "$account" == 1 ]]; then
               assert_eq 1 "$result"
             else
